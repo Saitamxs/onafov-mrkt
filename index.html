@@ -59,12 +59,17 @@ nav:not(:has(.on))::before{opacity:0}
 @media (prefers-reduced-motion:reduce){#win{animation:none}}
 .art{overflow:hidden}.art img{width:100%;height:100%;object-fit:cover}#new{width:100%;margin-bottom:6px}
 #t-me{float:right;width:42px;height:42px;padding:0;border-radius:50%;overflow:hidden}#t-me img{width:100%;height:100%;object-fit:cover}.art{overflow:hidden}.art img{width:100%;height:100%;object-fit:cover}
+dialog{max-height:90vh;overflow-y:auto}dialog h2{margin:18px 0 8px;font-size:17px}
+dialog .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}dialog .top button{width:auto;margin:0;border-radius:50%}
+.card{background:linear-gradient(135deg,#26331a,#161a17);border-radius:20px;padding:16px}.big{font-size:34px;font-weight:800;margin:2px 0}
+.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px}dialog .quick button{margin:0;background:var(--bg)}dialog .quick button.on{background:var(--g);color:#14200a}
+#sum{width:100%;background:var(--bg)}ol{padding-left:20px;margin-bottom:8px}li{margin-bottom:6px}
 </style></head><body>
 <button id="t-me" aria-label="Профиль">?</button><h1>Onafov MRKT</h1><p class="sub" id="me"></p><div class="tabs"><button data-cat="nft" class="on">NFT-подарки</button><button data-cat="num">Номера</button><button data-cat="user">Юзернеймы</button></div>
 <input id="q" placeholder="Найти по названию или номеру">
 <div class="chips"><select id="sort"><option value="1">Дешевле</option><option value="-1">Дороже</option></select></div>
 <div id="msg"></div><main id="grid"></main>
-<nav style="z-index:20"><button id="t-shop" class="on">Маркет</button><button id="t-deals">Моё</button></nav><dialog id="dlg"></dialog><small style="display:block;text-align:center">версия 4</small>
+<nav style="z-index:20"><button id="t-shop" class="on">Маркет</button><button id="t-deals">Моё</button></nav><dialog id="dlg"></dialog><small style="display:block;text-align:center">версия 5</small>
 <script>window.onerror = (m,s,l) => { document.getElementById('msg').textContent = 'Ошибка: ' + m + ' (' + l + ')'; };</script>
 <script>
 const tg = Telegram.WebApp; tg.ready(); tg.expand();
@@ -119,11 +124,12 @@ function render(){
   const btn = (g,d,t) => `<button class="buy" data-do="${d}" data-id="${g.id}">${t}</button>`;
   $('grid').innerHTML = list.map(g => `<div>${img(g)}
     <div class="body"><b>${esc(g.meta.title || g.name)}</b><small>${info(g)}</small><br><small>${esc(g.desc)}</small>${tab==='shop' ? btn(g,'buy',g.price+' TON') : g.status==='sale' ? btn(g,'cancel','Снять ('+g.price+' TON)') : btn(g,'sell','Выложить пост')+btn(g,'take','Забрать')}</div></div>`).join('')
-    || `<div class="empty">${cat!=='nft' ? 'Этот раздел скоро откроется' : q ? 'Ничего не нашлось' : tab==='shop' ? 'Лотов пока нет' : 'Отправьте NFT на аккаунт маркета, и он появится здесь'}</div>`;
+    || `<div class="empty">${cat!=='nft' ? 'Этот раздел скоро откроется' : q ? 'Ничего не нашлось' : tab==='shop' ? 'Лотов пока нет' : 'Здесь будут ваши NFT<br><button class="buy" data-do="how">Как добавить подарок</button>'}</div>`;
 }
 $('grid').onclick = e => {
   const d = e.target.dataset; if (!d.do) return;
   $('msg').textContent = '';
+  if (d.do==='how') return profile();
   if (d.do==='sell') return sellForm(d.id);
   if (d.do==='buy') return tg.showConfirm('Купить этот подарок?', ok => ok && api({do:'buy', id:d.id}));
   api({do:d.do, id:d.id});
@@ -137,12 +143,24 @@ document.querySelector('nav').addEventListener('click', e => {
 });
 document.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { cat = b.dataset.cat; document.querySelectorAll('[data-cat]').forEach(o=>o.classList.toggle('on',o===b)); render(); fade(); });
 $('q').oninput = $('sort').onchange = render;
-$('t-me').onclick = () => {
-  $('dlg').innerHTML = `<h2 id="nm"></h2><p>Ваш ID: ${me?.id || '—'}</p><p>Баланс: ${data.bal} TON</p><p>Завершённых сделок: ${data.deals}</p><input id="sum" type="number" placeholder="Сумма в TON" style="width:100%;background:var(--bg)"><p id="err"></p><button class="buy" id="dep">Пополнить</button><button id="close">Закрыть</button>`;
-  $('dep').onclick = deposit;
+function profile(){
+  $('dlg').innerHTML = `<div class="top"><b id="nm"></b><button id="close" aria-label="Закрыть">✕</button></div>
+    <div class="card"><small>Баланс</small><div class="big">${data.bal} TON</div><small>Сделок: ${data.deals} · ID ${me?.id || '—'}</small></div>
+    <h2>Пополнить TON</h2>
+    <div class="quick">${[1,5,10,50].map(v=>`<button data-v="${v}">${v}</button>`).join('')}</div>
+    <input id="sum" type="number" min="0.1" step="0.1" placeholder="Другая сумма"><p id="err"></p>
+    <button class="buy" id="dep">Пополнить через кошелёк</button>
+    <h2>Добавить NFT-подарок</h2>
+    <ol><li>Откройте чат аккаунта маркета @${esc(data.relay)}</li><li>Откройте свой NFT-подарок, нажмите «Передать» и выберите этот аккаунт</li><li>Подождите минуту: подарок появится в «Моё»</li></ol>
+    <small>Принимаются только коллекционные (NFT) подарки. Обычные не отправляйте.</small>
+    <button id="chat">Открыть @${esc(data.relay)}</button>`;
   $('nm').textContent = me ? me.first_name : 'Гость';
   $('close').onclick = () => $('dlg').close();
-  $('dlg').showModal();
-};
+  $('dep').onclick = deposit;
+  $('chat').onclick = () => tg.openTelegramLink('https://t.me/' + data.relay);
+  document.querySelectorAll('[data-v]').forEach(q => q.onclick = () => { $('sum').value = q.dataset.v; document.querySelectorAll('[data-v]').forEach(o=>o.classList.toggle('on',o===q)); });
+  if (!$('dlg').open) $('dlg').showModal();
+}
+$('t-me').onclick = profile;
 api({do:'list'});
 </script></body></html>
