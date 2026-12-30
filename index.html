@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Onafov MRKT</title><script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f1110;--card:#191c1a;--ink:#f1f3f0;--mute:#8d948e;--g:#b9e86a}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--ink);font:500 15px/1.35 Manrope,system-ui,sans-serif;padding:18px 14px 100px}
+h1{font-size:26px;font-weight:800;letter-spacing:-.03em}
+.sub,small{color:var(--mute);font-size:13px}
+button,input,select{font:700 14px Manrope,system-ui,sans-serif;color:var(--ink);background:var(--card);border:0;border-radius:12px;padding:11px 13px}
+button{cursor:pointer;transition:transform .1s}button:active{transform:scale(.97)}
+.tabs{display:flex;gap:22px;margin:16px 0 12px;border-bottom:1px solid #262a27}
+.tabs button{background:none;border-radius:0;padding:8px 0 10px;color:var(--mute);font-size:16px;border-bottom:2px solid transparent}
+.tabs button.on{color:var(--ink);border-color:var(--g)}
+#q{width:100%}
+.chips{display:flex;gap:6px;overflow-x:auto;margin:8px 0}.chips select{flex:none;font-size:13px}
+#msg{min-height:20px;color:var(--g);font-size:13px;margin-bottom:4px}
+#grid{display:grid;grid-template-columns:1fr 1fr;gap:18px 10px}
+#grid.rows{grid-template-columns:1fr;gap:2px}
+.art{aspect-ratio:1;border-radius:18px;display:grid;place-items:center;cursor:pointer}
+.art svg{width:58%;fill:#fff;filter:drop-shadow(0 8px 10px #0004)}
+.body{padding:8px 2px 0}.body b{display:block}
+.buy{width:100%;margin-top:8px;background:var(--g);color:#14200a}
+.rows .item{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #222623}
+.rows .art{width:44px;border-radius:50%;flex:none;font-weight:800;font-size:18px}
+.rows .body{flex:1;padding:0;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.rows .buy{width:auto;margin:0;background:var(--card);color:var(--g)}
+.buy:disabled{background:var(--card);color:var(--mute)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--bg);border-top:1px solid #262a27;padding:6px 14px calc(6px + env(safe-area-inset-bottom))}
+nav button{flex:1;background:none;color:var(--mute)}nav button.on{color:var(--g)}
+.empty{grid-column:1/-1;text-align:center;color:var(--mute);padding:40px 0}
+dialog{background:var(--card);color:var(--ink);border:0;border-radius:24px 24px 0 0;width:100%;max-width:100%;margin:auto 0 0;padding:22px 16px calc(16px + env(safe-area-inset-bottom))}
+dialog::backdrop{background:#000a}dialog h2{font-size:20px}dialog button{width:100%;margin-top:8px}
+.deal{background:var(--card);border-radius:16px;padding:14px;margin-bottom:8px;grid-column:1/-1}
+.deal .buy,.deal button{width:100%;margin-top:8px}.deal .no{background:#262a27}
+.me{grid-column:1/-1;text-align:center}.ava{width:88px;height:88px;border-radius:50%;object-fit:cover;background:var(--card);display:inline-grid;place-items:center;font-size:32px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:16px}.stats div{background:var(--card);border-radius:14px;padding:12px 4px}.stats b{display:block;font-size:18px}
+[hidden]{display:none!important}
+#t-me{float:right;width:42px;height:42px;padding:0;border-radius:50%;overflow:hidden}#t-me img{width:100%;height:100%;object-fit:cover}
+nav{left:50%;right:auto;transform:translateX(-50%);width:min(300px,calc(100% - 40px));bottom:calc(14px + env(safe-area-inset-bottom));padding:5px;gap:4px;border-radius:40px;background:#ffffff14;border:1px solid #ffffff26;-webkit-backdrop-filter:blur(18px) saturate(180%);backdrop-filter:blur(18px) saturate(180%);box-shadow:inset 0 1px 0 #ffffff33,0 10px 30px #0008}
+nav button{border-radius:32px;padding:13px;color:#e4e8e3}
+nav button.on{background:#ffffff26;color:var(--g);box-shadow:inset 0 1px 0 #ffffff40}
+nav button{position:relative;transition:color .25s,transform .1s}
+nav button.on{background:none;box-shadow:none}
+nav::before{content:"";position:absolute;top:5px;bottom:5px;left:5px;width:calc(50% - 7px);border-radius:32px;background:#ffffff26;box-shadow:inset 0 1px 0 #ffffff40;transition:transform .4s cubic-bezier(.3,1.4,.5,1),opacity .2s}
+nav:has(#t-deals.on)::before{transform:translateX(calc(100% + 4px))}
+nav:not(:has(.on))::before{opacity:0}
+.tabs button{transition:color .25s,border-color .25s}
+@media (prefers-reduced-motion:reduce){*,*::before{transition:none!important}}
+.deal{display:block;text-align:left}
+#win{position:fixed;inset:0;z-index:5;background:var(--bg);display:flex;flex-direction:column;gap:10px;padding:12px 12px calc(12px + env(safe-area-inset-bottom));animation:in .3s ease-out}
+@keyframes in{from{transform:translateX(100%)}}
+#win header{display:flex;gap:10px;align-items:center}#win ol{padding-left:20px;color:var(--mute);font-size:13px}#win li.ok{color:var(--g)}
+#log{flex:1;overflow:auto;display:flex;flex-direction:column;gap:6px}
+#log p{background:var(--card);padding:9px 12px;border-radius:14px;max-width:85%;overflow-wrap:anywhere}#log p.mine{align-self:flex-end;background:var(--g);color:#14200a}
+.acts{display:grid;gap:6px}.acts .buy{margin:0}
+.send{display:flex;gap:6px}.send input{flex:1;min-width:0}.send .buy{width:auto;margin:0}
+@media (prefers-reduced-motion:reduce){#win{animation:none}}
+.art{overflow:hidden}.art img{width:100%;height:100%;object-fit:cover}#new{width:100%;margin-bottom:6px}
+</style></head><body>
+<h1>Onafov MRKT</h1><p class="sub" id="me"></p><div id="msg"></div><main id="grid"></main>
+<nav><button id="shop" class="on">Маркет</button><button id="deals">Моё</button></nav>
+<script>
+const tg = Telegram.WebApp; tg.ready(); tg.expand();
+const $ = id => document.getElementById(id);
+let data = {gifts:[]}, tab = 'shop', busy = false;
+async function api(body){
+  if (busy) return; busy = true;
+  try {
+    const r = await (await fetch('/api', {method:'POST', headers:{'X-Init-Data':tg.initData}, body:JSON.stringify(body)})).json();
+    if (r.error) $('msg').textContent = r.error; else { data = r; render(); }
+  } catch(e) { $('msg').textContent = 'Нет связи с сервером'; }
+  busy = false;
+}
+function render(){
+  $('me').textContent = `Баланс ${data.bal} TON · сделок ${data.deals}`;
+  const list = data.gifts.filter(g => tab==='shop' ? g.status==='sale' && !g.mine : g.mine);
+  const btn = (g,d,t) => `<button class="buy" data-do="${d}" data-id="${g.id}">${t}</button>`;
+  $('grid').innerHTML = list.map(g => `<div><div class="art" style="background:#2a302c"><img src="https://nft.fragment.com/gift/${g.name.toLowerCase()}.medium.jpg" alt=""></div>
+    <div class="body"><b>${g.name}</b>${tab==='shop' ? btn(g,'buy',g.price+' TON') : g.status==='sale' ? btn(g,'cancel','Снять ('+g.price+' TON)') : btn(g,'sell','Продать')+btn(g,'take','Забрать')}</div></div>`).join('')
+    || `<div class="empty">${tab==='shop' ? 'Лотов пока нет' : 'Отправьте NFT на аккаунт маркета, и он появится здесь'}</div>`;
+}
+$('grid').onclick = e => {
+  const d = e.target.dataset; if (!d.do) return;
+  $('msg').textContent = '';
+  if (d.do==='sell') {
+    e.target.parentElement.insertAdjacentHTML('beforeend', `<input type="number" placeholder="Цена в TON" style="width:100%;margin-top:8px"><button class="buy" data-do="pub" data-id="${d.id}">Выставить</button>`);
+    return e.target.remove();
+  }
+  if (d.do==='pub') return api({do:'sell', id:d.id, price:e.target.previousElementSibling.value});
+  if (d.do==='buy') return tg.showConfirm('Купить этот подарок?', ok => ok && api({do:'buy', id:d.id}));
+  api({do:d.do, id:d.id});
+};
+for (const t of ['shop','deals']) $(t).onclick = () => { tab = t; $('shop').classList.toggle('on',t==='shop'); $('deals').classList.toggle('on',t==='deals'); render(); api({do:'list'}); };
+api({do:'list'});
+</script></body></html>
