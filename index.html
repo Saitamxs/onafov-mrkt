@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Onafov MRKT</title><script src="https://telegram.org/js/telegram-web-app.js"></script>
+<title>Onafov MRKT</title><script src="https://telegram.org/js/telegram-web-app.js"></script><script src="https://unpkg.com/@tonconnect/ui@2.0.9/dist/tonconnect-ui.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#0f1110;--card:#191c1a;--ink:#f1f3f0;--mute:#8d948e;--g:#b9e86a}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
-body{background:var(--bg);color:var(--ink);font:500 15px/1.35 Manrope,system-ui,sans-serif;padding:18px 14px 100px}
+body{overflow-x:hidden;background:var(--bg);color:var(--ink);font:500 15px/1.35 Manrope,system-ui,sans-serif;padding:18px 14px 100px}
 h1{font-size:26px;font-weight:800;letter-spacing:-.03em}
 .sub,small{color:var(--mute);font-size:13px}
 button,input,select{font:700 14px Manrope,system-ui,sans-serif;color:var(--ink);background:var(--card);border:0;border-radius:12px;padding:11px 13px}
@@ -58,13 +58,21 @@ nav:not(:has(.on))::before{opacity:0}
 .send{display:flex;gap:6px}.send input{flex:1;min-width:0}.send .buy{width:auto;margin:0}
 @media (prefers-reduced-motion:reduce){#win{animation:none}}
 .art{overflow:hidden}.art img{width:100%;height:100%;object-fit:cover}#new{width:100%;margin-bottom:6px}
+#t-me{float:right;width:42px;height:42px;padding:0;border-radius:50%;overflow:hidden}#t-me img{width:100%;height:100%;object-fit:cover}.art{overflow:hidden}.art img{width:100%;height:100%;object-fit:cover}
 </style></head><body>
-<h1>Onafov MRKT</h1><p class="sub" id="me"></p><div id="msg"></div><main id="grid"></main>
-<nav><button id="shop" class="on">Маркет</button><button id="deals">Моё</button></nav>
+<button id="t-me" aria-label="Профиль">?</button><h1>Onafov MRKT</h1><p class="sub" id="me"></p><div class="tabs"><button data-cat="nft" class="on">NFT-подарки</button><button data-cat="num">Номера</button><button data-cat="user">Юзернеймы</button></div>
+<input id="q" placeholder="Найти по названию или номеру">
+<div class="chips"><select id="sort"><option value="1">Дешевле</option><option value="-1">Дороже</option></select></div>
+<div id="msg"></div><main id="grid"></main>
+<nav style="z-index:20"><button id="t-shop" class="on">Маркет</button><button id="t-deals">Моё</button></nav><dialog id="dlg"></dialog><small style="display:block;text-align:center">версия 4</small>
+<script>window.onerror = (m,s,l) => { document.getElementById('msg').textContent = 'Ошибка: ' + m + ' (' + l + ')'; };</script>
 <script>
 const tg = Telegram.WebApp; tg.ready(); tg.expand();
 const $ = id => document.getElementById(id);
-let data = {gifts:[]}, tab = 'shop', busy = false;
+let data = {gifts:[], bal:0, deals:0}, tab = 'shop', cat = 'nft', busy = false;
+const me = tg.initDataUnsafe?.user;
+function photo(){ const i = new Image(); i.alt = ''; i.src = me.photo_url; return i; }
+if (me?.photo_url) $('t-me').replaceChildren(photo());
 async function api(body){
   if (busy) return; busy = true;
   try {
@@ -73,25 +81,68 @@ async function api(body){
   } catch(e) { $('msg').textContent = 'Нет связи с сервером'; }
   busy = false;
 }
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+const info = g => `#${esc(g.meta.num)} · ${esc(g.meta.model)}<br>Фон: ${esc(g.meta.backdrop)} · Символ: ${esc(g.meta.symbol)}`;
+const img = g => `<div class="art" style="background:${esc(g.meta.color || '#2a302c')}"><img src="https://nft.fragment.com/gift/${esc(g.name.toLowerCase())}.medium.jpg" alt=""></div>`;
+let ton;
+function cell(text){
+  const d = [0,0,0,0, ...new TextEncoder().encode(text)];
+  return btoa(String.fromCharCode(0xb5,0xee,0x9c,0x72,1,1,1,1,0,d.length+2,0,0,d.length*2,...d));
+}
+async function deposit(){
+  const sum = +$('sum').value;
+  if (!(sum >= 0.1) || !data.wallet) return $('err').textContent = 'Минимум 0.1 TON';
+  try {
+    ton = ton || new TON_CONNECT_UI.TonConnectUI({manifestUrl: location.origin + '/tonconnect-manifest.json'});
+    await ton.connectionRestored;
+    $('dlg').close();
+    if (!ton.connected) { $('msg').textContent = 'Подключите кошелёк, затем нажмите «Пополнить» ещё раз'; return ton.openModal(); }
+    await ton.sendTransaction({validUntil: Math.floor(Date.now()/1000)+600,
+      messages: [{address: data.wallet, amount: String(Math.round(sum*1e9)), payload: cell('dep'+data.uid)}]});
+    $('msg').textContent = 'Перевод отправлен, баланс обновится примерно за минуту';
+  } catch(e) { $('msg').textContent = 'Перевод не выполнен'; }
+}
+function sellForm(id){
+  const g = data.gifts.find(x => x.id === id);
+  $('dlg').innerHTML = `${img(g)}<h2>${esc(g.meta.title || g.name)}</h2><small>${info(g)}<br><a href="https://t.me/nft/${esc(g.name)}" style="color:var(--g)">t.me/nft/${esc(g.name)}</a></small>
+    <input id="cost" type="number" placeholder="Цена в TON" style="width:100%;margin-top:8px;background:var(--bg)"><input id="desc" maxlength="200" placeholder="Описание" style="width:100%;margin-top:8px;background:var(--bg)">
+    <button class="buy" id="pub">Выложить пост</button><button id="close">Отмена</button>`;
+  $('pub').onclick = () => { api({do:'sell', id, price:$('cost').value, desc:$('desc').value}); $('dlg').close(); };
+  $('close').onclick = () => $('dlg').close();
+  $('dlg').showModal();
+}
 function render(){
   $('me').textContent = `Баланс ${data.bal} TON · сделок ${data.deals}`;
-  const list = data.gifts.filter(g => tab==='shop' ? g.status==='sale' && !g.mine : g.mine);
+  const q = $('q').value.toLowerCase();
+  const list = data.gifts.filter(g => cat==='nft' && g.name.toLowerCase().includes(q) && (tab==='shop' ? g.status==='sale' && !g.mine : g.mine))
+    .sort((a,b) => (a.price-b.price)*$('sort').value);
   const btn = (g,d,t) => `<button class="buy" data-do="${d}" data-id="${g.id}">${t}</button>`;
-  $('grid').innerHTML = list.map(g => `<div><div class="art" style="background:#2a302c"><img src="https://nft.fragment.com/gift/${g.name.toLowerCase()}.medium.jpg" alt=""></div>
-    <div class="body"><b>${g.name}</b>${tab==='shop' ? btn(g,'buy',g.price+' TON') : g.status==='sale' ? btn(g,'cancel','Снять ('+g.price+' TON)') : btn(g,'sell','Продать')+btn(g,'take','Забрать')}</div></div>`).join('')
-    || `<div class="empty">${tab==='shop' ? 'Лотов пока нет' : 'Отправьте NFT на аккаунт маркета, и он появится здесь'}</div>`;
+  $('grid').innerHTML = list.map(g => `<div>${img(g)}
+    <div class="body"><b>${esc(g.meta.title || g.name)}</b><small>${info(g)}</small><br><small>${esc(g.desc)}</small>${tab==='shop' ? btn(g,'buy',g.price+' TON') : g.status==='sale' ? btn(g,'cancel','Снять ('+g.price+' TON)') : btn(g,'sell','Выложить пост')+btn(g,'take','Забрать')}</div></div>`).join('')
+    || `<div class="empty">${cat!=='nft' ? 'Этот раздел скоро откроется' : q ? 'Ничего не нашлось' : tab==='shop' ? 'Лотов пока нет' : 'Отправьте NFT на аккаунт маркета, и он появится здесь'}</div>`;
 }
 $('grid').onclick = e => {
   const d = e.target.dataset; if (!d.do) return;
   $('msg').textContent = '';
-  if (d.do==='sell') {
-    e.target.parentElement.insertAdjacentHTML('beforeend', `<input type="number" placeholder="Цена в TON" style="width:100%;margin-top:8px"><button class="buy" data-do="pub" data-id="${d.id}">Выставить</button>`);
-    return e.target.remove();
-  }
-  if (d.do==='pub') return api({do:'sell', id:d.id, price:e.target.previousElementSibling.value});
+  if (d.do==='sell') return sellForm(d.id);
   if (d.do==='buy') return tg.showConfirm('Купить этот подарок?', ok => ok && api({do:'buy', id:d.id}));
   api({do:d.do, id:d.id});
 };
-for (const t of ['shop','deals']) $(t).onclick = () => { tab = t; $('shop').classList.toggle('on',t==='shop'); $('deals').classList.toggle('on',t==='deals'); render(); api({do:'list'}); };
+const fade = () => $('grid').animate([{opacity:0,transform:`translateX(${tab==='deals'?60:-60}px)`},{opacity:1,transform:'none'}],{duration:400,easing:'cubic-bezier(.2,.8,.2,1)'});
+document.querySelector('nav').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  tab = b.id.slice(2);
+  document.querySelectorAll('nav button').forEach(o => o.classList.toggle('on', o===b));
+  $('msg').textContent = ''; render(); if ($('grid').animate) fade(); api({do:'list'});
+});
+document.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { cat = b.dataset.cat; document.querySelectorAll('[data-cat]').forEach(o=>o.classList.toggle('on',o===b)); render(); fade(); });
+$('q').oninput = $('sort').onchange = render;
+$('t-me').onclick = () => {
+  $('dlg').innerHTML = `<h2 id="nm"></h2><p>Ваш ID: ${me?.id || '—'}</p><p>Баланс: ${data.bal} TON</p><p>Завершённых сделок: ${data.deals}</p><input id="sum" type="number" placeholder="Сумма в TON" style="width:100%;background:var(--bg)"><p id="err"></p><button class="buy" id="dep">Пополнить</button><button id="close">Закрыть</button>`;
+  $('dep').onclick = deposit;
+  $('nm').textContent = me ? me.first_name : 'Гость';
+  $('close').onclick = () => $('dlg').close();
+  $('dlg').showModal();
+};
 api({do:'list'});
 </script></body></html>

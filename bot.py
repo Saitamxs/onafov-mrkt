@@ -5,7 +5,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 TOKEN = os.environ["BOT_TOKEN"]
 APP_URL = (os.getenv("APP_URL") or os.getenv("RENDER_EXTERNAL_URL")          # адрес хостинга
            or "https://" + os.environ["RAILWAY_PUBLIC_DOMAIN"])
-ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))           # ваш ID: бот покажет его по /start
+ADMINS = {int(x) for x in os.getenv("ADMINS", "6805568870,8290021435").split(",")}
 RELAY_ID = int(os.getenv("RELAY_ID", "9248454168"))  # аккаунт, принимающий NFT
 FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
 
@@ -14,7 +14,14 @@ db.executescript("""
 CREATE TABLE IF NOT EXISTS gifts(id TEXT PRIMARY KEY, owner INTEGER, name TEXT, stars INTEGER, price INTEGER, status TEXT);
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, bal INTEGER NOT NULL DEFAULT 0, deals INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS deps(hash TEXT PRIMARY KEY);
 """)
+for col in ("meta", "descr"):
+    try:
+        db.execute(f"ALTER TABLE gifts ADD COLUMN {col} TEXT DEFAULT ''")
+    except sqlite3.OperationalError:
+        pass                                   # колонка уже есть
+WALLET = os.getenv("WALLET", "UQCS8c2OxjeJEwxfL9OxinLLJMgA6IH6K3yMKWndQ2TTpsVW")
 lock = threading.RLock()
 
 def q(sql, *a):
@@ -38,6 +45,10 @@ def say(chat, text):
         call("sendMessage", chat_id=chat, text=text)
     except Exception as e:
         print("sendMessage:", type(e).__name__)
+
+def notify(text):
+    for a in ADMINS:
+        say(a, text)
 
 def user(uid):
     q("INSERT OR IGNORE INTO users(id) VALUES(?)", uid)
@@ -72,7 +83,7 @@ def action(uid, a):
             new = round(float(a["price"]) * 100)
             if not 10 <= new <= 100_000_000:
                 return {"error": "Цена от 0.1 до 1 000 000 TON"}
-            q("UPDATE gifts SET price=?, status='sale' WHERE id=?", new, gid)
+            q("UPDATE gifts SET price=?, status='sale', descr=? WHERE id=?", new, str(a.get("desc", ""))[:200], gid)
         elif kind == "cancel" and owner == uid and status == "sale":
             q("UPDATE gifts SET status='held' WHERE id=?", gid)
         elif (kind == "buy" and status == "sale" and owner != uid) or (kind == "take" and owner == uid and status == "held"):
@@ -90,7 +101,7 @@ def action(uid, a):
                 return {"error": "Передача не прошла. Напишите боту /start и повторите"}
             except Exception:                  # ответ неизвестен: решает админ
                 q("UPDATE gifts SET status='stuck' WHERE id=?", gid)
-                say(ADMIN_ID, f"Проверьте вручную: {name}, получатель {uid}, сумма {cost / 100} TON")
+                notify( f"Проверьте вручную: {name}, получатель {uid}, сумма {cost / 100} TON")
                 return {"error": "Сделка на проверке у поддержки"}
             q("UPDATE gifts SET status='sent' WHERE id=?", gid)
             if kind == "buy":
@@ -103,9 +114,9 @@ def action(uid, a):
 
 def state(uid):
     bal, deals = user(uid)
-    rows = q("SELECT id, name, price, status, owner FROM gifts WHERE status='sale' OR (owner=? AND status='held')", uid)
-    return {"bal": bal / 100, "deals": deals,
-            "gifts": [{"id": i, "name": n, "price": (p or 0) / 100, "status": s, "mine": o == uid} for i, n, p, s, o in rows]}
+    rows = q("SELECT id, name, price, status, owner, meta, descr FROM gifts WHERE status='sale' OR (owner=? AND status='held')", uid)
+    return {"wallet": WALLET, "uid": uid, "bal": bal / 100, "deals": deals,
+            "gifts": [{"id": i, "name": n, "price": (p or 0) / 100, "status": s, "mine": o == uid, "meta": json.loads(m or "{}"), "desc": d or ""} for i, n, p, s, o, m, d in rows]}
 
 class Web(BaseHTTPRequestHandler):
     timeout = 20
@@ -113,10 +124,14 @@ class Web(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", kind + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path.startswith("/tonconnect-manifest.json"):
+            return self.reply(200, json.dumps({"url": APP_URL, "name": "Onafov MRKT",
+                "iconUrl": "https://ton.org/download/ton_symbol.png"}).encode())
         with open(FILE, "rb") as f:
             self.reply(200, f.read(), "text/html")
 
@@ -143,20 +158,33 @@ def check_gifts():
                 gid, sender = g.get("owned_gift_id"), g.get("sender_user", {}).get("id")
                 if g["type"] != "unique" or not gid:
                     continue
+                u = g["gift"]
+                col = u.get("backdrop", {}).get("colors", {}).get("center_color", 0x2a302c)
+                meta = json.dumps({"num": u.get("number"), "title": u.get("base_name"), "color": f"#{col:06x}",
+                    **{k: u.get(k, {}).get("name", "") for k in ("model", "symbol", "backdrop")}})
+                q("UPDATE gifts SET meta=? WHERE id=?", meta, gid)
                 old = q("SELECT status FROM gifts WHERE id=?", gid)
                 if old and old[0][0] != "sent":
                     continue
-                q("INSERT OR REPLACE INTO gifts VALUES(?,?,?,?,NULL,'held')",
-                  gid, sender, g["gift"]["name"], g.get("transfer_star_count", 0))
-                say(sender or ADMIN_ID, f"Получен подарок {g['gift']['name']}" + ("" if sender else f"\nОтправитель скрыт: /give {gid} ID"))
+                q("INSERT OR REPLACE INTO gifts(id,owner,name,stars,price,status,meta,descr) VALUES(?,?,?,?,NULL,'held',?,'')",
+                  gid, sender, u["name"], g.get("transfer_star_count", 0), meta)
+                text = f"Получен подарок {g['gift']['name']}" + ("" if sender else f"\nОтправитель скрыт: /give {gid} ID")
+                (say(sender, text) if sender else notify(text))
             offset = res.get("next_offset")
             if not offset:
                 return
 
 def handle(u):
     c = u.get("business_connection")
-    if c and c["user"]["id"] == RELAY_ID:
-        kv("conn", c["id"] if c["is_enabled"] else "")
+    if c:
+        who, on = c["user"], c["is_enabled"]
+        name = "@" + who["username"] if who.get("username") else str(who["id"])
+        if who["id"] == RELAY_ID:
+            kv("conn", c["id"] if on else "")
+            notify( f"{'Подключено' if on else 'Отключено'}: {name}")
+        elif on:                               # чужие аккаунты бот не обслуживает
+            say(who["id"], "Этот бот нельзя подключать к вашему аккаунту. Отключите его.")
+            notify( f"Чужое подключение отклонено: {name}, ID {who['id']}")
     m = u.get("message")
     if not m or m["chat"]["type"] != "private":
         return
@@ -167,16 +195,39 @@ def handle(u):
         user(uid)
         call("sendMessage", chat_id=uid, text=f"Маркет NFT-подарков. Ваш ID: {uid}",
              reply_markup={"inline_keyboard": [[{"text": "Открыть маркет", "web_app": {"url": APP_URL}}]]})
-    elif uid == ADMIN_ID and t[0] == "/add" and len(t) == 3:      # /add ID сумма
+    elif uid in ADMINS and t[0] == "/add" and len(t) == 3:      # /add ID сумма
         user(int(t[1]))
         q("UPDATE users SET bal=bal+? WHERE id=?", round(float(t[2]) * 100), int(t[1]))
         say(uid, f"Баланс: {user(int(t[1]))[0] / 100} TON")
-    elif uid == ADMIN_ID and t[0] == "/give" and len(t) == 3:     # /give ID_подарка ID_владельца
+    elif uid in ADMINS and t[0] == "/give" and len(t) == 3:     # /give ID_подарка ID_владельца
         q("UPDATE gifts SET owner=? WHERE id=? AND status='held'", int(t[2]), t[1])
         say(uid, "Готово")
 
+def check_deposits():
+    if not kv("since"):
+        kv("since", int(time.time()))         # старые переводы не зачисляем
+    key = os.getenv("TONCENTER_KEY")
+    r = requests.get("https://toncenter.com/api/v2/getTransactions", params={"address": WALLET, "limit": 100},
+                     headers={"X-API-Key": key} if key else {}, timeout=20).json()
+    for t in r.get("result", []):
+        m, h = t.get("in_msg", {}), t["transaction_id"]["hash"]
+        memo, cents = m.get("message", ""), int(m.get("value", 0)) // 10_000_000
+        if (not m.get("source") or t.get("out_msgs") or not memo.startswith("dep") or not memo[3:].isdigit()
+                or cents < 10 or t["utime"] < int(kv("since"))):
+            continue
+        with lock:
+            if q("SELECT 1 FROM deps WHERE hash=?", h):
+                continue
+            uid = int(memo[3:])
+            user(uid)
+            db.execute("BEGIN")
+            q("INSERT INTO deps VALUES(?)", h)
+            q("UPDATE users SET bal=bal+? WHERE id=?", cents, uid)
+            db.execute("COMMIT")
+        say(uid, f"Баланс пополнен на {cents / 100} TON")
+
 def poll():
-    last = 0
+    last = paid = 0
     while True:
         try:
             for u in call("getUpdates", offset=int(kv("offset") or 0), timeout=10,
@@ -186,6 +237,9 @@ def poll():
                     handle(u)
                 except Exception as e:
                     print("update:", type(e).__name__)
+            if time.time() - paid > 30:
+                paid = time.time()
+                check_deposits()
             if kv("conn") and time.time() - last > 15:
                 last = time.time()
                 check_gifts()
