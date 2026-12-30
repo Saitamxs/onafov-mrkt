@@ -115,7 +115,7 @@ def action(uid, a):
 def state(uid):
     bal, deals = user(uid)
     rows = q("SELECT id, name, price, status, owner, meta, descr FROM gifts WHERE status='sale' OR (owner=? AND status='held')", uid)
-    return {"relay": kv("relay") or "saitamxs", "wallet": WALLET, "uid": uid, "bal": bal / 100, "deals": deals,
+    return {"relay": kv("relay") or "onafovmrkt_bank", "wallet": WALLET, "uid": uid, "bal": bal / 100, "deals": deals,
             "gifts": [{"id": i, "name": n, "price": (p or 0) / 100, "status": s, "mine": o == uid, "meta": json.loads(m or "{}"), "desc": d or ""} for i, n, p, s, o, m, d in rows]}
 
 class Web(BaseHTTPRequestHandler):
